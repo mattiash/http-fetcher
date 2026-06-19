@@ -34,7 +34,7 @@ child.on('error', err => {
 });
 
 let ok = 0, errors = 0, retries = 0, cancelled = 0;
-let start;
+let start, cpuBefore;
 let finished = false;
 
 // Parser for length-prefix framed stdout.
@@ -60,16 +60,18 @@ function onMessage(type, parts) {
     if (!finished && done === N) {
         finished = true;
         const elapsed = (Date.now() - start) / 1000;
-        const rps = (N / elapsed).toFixed(0);
+        const cpu = process.cpuUsage(cpuBefore);
+        const cpuMs = (cpu.user + cpu.system) / 1000;
         const pass = elapsed <= 5 && errors === 0;
-        console.log('\n--- results ---');
+        console.log('\n--- http-fetcher results ---');
         console.log(`requests:  ${N}`);
         console.log(`ok:        ${ok}`);
         console.log(`errors:    ${errors}`);
         console.log(`retries:   ${retries}`);
         console.log(`cancelled: ${cancelled}`);
         console.log(`elapsed:   ${elapsed.toFixed(2)}s`);
-        console.log(`rps:       ${rps}`);
+        console.log(`rps:       ${(N / elapsed).toFixed(0)}`);
+        console.log(`cpu:       ${cpuMs.toFixed(0)}ms (node process only, user+sys)`);
         console.log(`result:    ${pass ? 'PASS' : 'FAIL'}`);
         child.stdin.end();
     }
@@ -101,6 +103,7 @@ child.stdout.on('end', () => {
 });
 
 // Send all N requests then leave stdin open until the binary responds to all of them.
+cpuBefore = process.cpuUsage();
 start = Date.now();
 for (let i = 1; i <= N; i++) {
     child.stdin.write(`req${i} ${TARGET_URL}\n`);

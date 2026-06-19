@@ -1,0 +1,16 @@
+{
+  "name": "http-fetcher",
+  "version": "1.0.0",
+  "description": "A high-throughput HTTP fetcher designed to be spawned as a child process by Node.js (or any other process). It accepts URLs over stdin, fetches them concurrently using HTTP/2 persistent connections, and returns responses over stdout.",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "undici": "^8.5.0"
+  }
+}
