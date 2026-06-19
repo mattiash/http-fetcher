@@ -4,39 +4,84 @@
 
 - **Machine**: Apple Silicon (arm64), macOS
 - **Target**: local HTTP/2 server (`testserver/`) with a fixed 1,425-byte JSON response
-- **Requests per run**: 10,000 (plus 200 warmup requests excluded from all measurements)
-- **Warmup purpose**: establish the HTTP/2 connection and TLS session, settle JIT compilation, and exclude binary startup time — all one-time costs in production
-- **CPU measurement**: delta between warmup-end and benchmark-end, so startup and connection setup are excluded
-  - undici: `process.cpuUsage()` delta (captures all Node.js threads, including undici's C++ internals)
-  - http-fetcher: `ps -o cputime` delta for the child process (all tokio worker threads) plus Node.js `process.cpuUsage()` delta for the IPC layer
+- **Warmup**: 200 requests excluded from all measurements — establishes the HTTP/2 connection, settles JIT compilation, and excludes binary startup time
+- **CPU measurement**: delta between warmup-end and benchmark-end
+  - undici: `process.cpuUsage()` delta (captures all Node.js threads including undici's C++ internals)
+  - http-fetcher: `ps -o cputime` delta for the child process (all tokio worker threads) plus `process.cpuUsage()` delta for the IPC layer in Node.js
+- **Concurrency**: both tools use the same cap (`CONCURRENCY=10000` by default). Without an explicit cap, undici submits all N request HEADERS frames simultaneously and the server responds with `NGHTTP2_ENHANCE_YOUR_CALM`; the cap mirrors http-fetcher's internal tokio semaphore and makes the comparison fair.
+
+CPU percentages express average utilisation of a single core over elapsed wall time  
+(`cpu_ms / elapsed_ms × 100`). A value above 100% means more than one core was in use on average.
 
 ---
 
-## Results
+## Scenario 1: 10,000 requests (pass/fail within 5 s)
 
-CPU percentages express average utilisation of a single core over the elapsed wall time (`cpu_ms / elapsed_ms × 100`). A value above 100% means more than one core was in use on average.
+The baseline requirement: complete 10,000 HTTP requests within 5 seconds at both latency levels.
 
-### 1 s server latency (typical case)
-
-| Metric | http-fetcher | undici |
-|---|---|---|
-| Elapsed | **1.27 s** | 1.33 s |
-| RPS | **7,868** | 7,541 |
-| CPU — Node.js process | 144 ms (11.4% of a core) | 494 ms (37.3% of a core) |
-| CPU — http-fetcher process | 740 ms (58.2% of a core) | — |
-| **CPU — total** | **884 ms (69.6% of a core)** | **494 ms (37.3% of a core)** |
-| Pass (≤ 5 s, 0 errors) | ✓ | ✓ |
-
-### 3 s server latency (worst case)
+### 1 s server latency
 
 | Metric | http-fetcher | undici |
 |---|---|---|
-| Elapsed | **3.26 s** | 3.33 s |
-| RPS | **3,067** | 3,001 |
-| CPU — Node.js process | 117 ms (3.6% of a core) | 523 ms (15.7% of a core) |
-| CPU — http-fetcher process | 710 ms (21.8% of a core) | — |
-| **CPU — total** | **827 ms (25.4% of a core)** | **523 ms (15.7% of a core)** |
-| Pass (≤ 5 s, 0 errors) | ✓ | ✓ |
+| Requests | 10,000 | 10,000 |
+| Elapsed | **1.24 s** | 1.32 s |
+| RPS | **8,058** | 7,576 |
+| CPU — Node.js | 118 ms (9.5% of a core) | 434 ms (32.9% of a core) |
+| CPU — http-fetcher process | 740 ms (59.6% of a core) | — |
+| **CPU — total** | **858 ms (69.1% of a core)** | **434 ms (32.9% of a core)** |
+| Result | ✓ PASS | ✓ PASS |
+
+### 3 s server latency
+
+| Metric | http-fetcher | undici |
+|---|---|---|
+| Requests | 10,000 | 10,000 |
+| Elapsed | **3.25 s** | 3.31 s |
+| RPS | **3,076** | 3,025 |
+| CPU — Node.js | 128 ms (3.9% of a core) | 491 ms (14.9% of a core) |
+| CPU — http-fetcher process | 730 ms (22.5% of a core) | — |
+| **CPU — total** | **858 ms (26.4% of a core)** | **491 ms (14.9% of a core)** |
+| Result | ✓ PASS | ✓ PASS |
+
+---
+
+## Scenario 2: Finish within 5 s (maximum throughput)
+
+Push throughput to the limit: how many requests can be completed in under 5 seconds? The
+concurrency cap of 10,000 means requests proceed in parallel batches; the N values below
+are chosen so the last batch finishes well before the 5-second budget expires.
+
+At 3 s latency a second round of 10,000 would end at ≈ 6.5 s — over budget. Raising
+`CONCURRENCY` to 15,000 lets all 15,000 requests fly simultaneously and finish in a single
+~3.3 s round, staying comfortably inside 5 s.
+
+### 1 s server latency — N = 30,000, CONCURRENCY = 10,000
+
+Three parallel rounds of 10,000 complete sequentially in ≈ 3.4 s total.
+
+| Metric | http-fetcher | undici |
+|---|---|---|
+| Requests | 30,000 | 30,000 |
+| Elapsed | **3.39 s** | 3.62 s |
+| RPS | **8,857** | 8,290 |
+| CPU — Node.js | 327 ms (9.7% of a core) | 1,645 ms (45.5% of a core) |
+| CPU — http-fetcher process | 2,330 ms (68.8% of a core) | — |
+| **CPU — total** | **2,657 ms (78.5% of a core)** | **1,645 ms (45.5% of a core)** |
+| Result | ✓ PASS | ✓ PASS |
+
+### 3 s server latency — N = 15,000, CONCURRENCY = 15,000
+
+All 15,000 requests dispatched simultaneously; all complete in a single ~3.4 s round.
+
+| Metric | http-fetcher | undici |
+|---|---|---|
+| Requests | 15,000 | 15,000 |
+| Elapsed | **3.34 s** | 3.46 s |
+| RPS | **4,490** | 4,330 |
+| CPU — Node.js | 170 ms (5.1% of a core) | 747 ms (21.6% of a core) |
+| CPU — http-fetcher process | 1,090 ms (32.6% of a core) | — |
+| **CPU — total** | **1,260 ms (37.7% of a core)** | **747 ms (21.6% of a core)** |
+| Result | ✓ PASS | ✓ PASS |
 
 ---
 
@@ -44,29 +89,43 @@ CPU percentages express average utilisation of a single core over the elapsed wa
 
 ### Throughput
 
-Both approaches meet the 10,000 requests in 5 seconds requirement with comfortable margin at both latency levels. The small throughput advantage of http-fetcher (~8% faster elapsed time) is within measurement noise for a local loopback test; in production, network jitter would dominate.
+Both approaches comfortably meet the requirement across all four scenarios. The elapsed-time
+advantage of http-fetcher is small (≈ 3–6%) and within measurement noise on a local loopback
+test; in production, network jitter would dominate.
 
 **Verdict: throughput is equivalent.**
 
 ### CPU — the meaningful difference
 
-undici keeps all HTTP work in the Node.js process: **478–505 ms** of CPU time appears in the event loop's thread group. http-fetcher offloads that work to a separate Rust process running on its own core(s), leaving Node.js with only **116–142 ms** for IPC parsing — a **3–4× reduction** in Node.js CPU pressure.
-
-The http-fetcher process itself uses **700–720 ms** of CPU, so the *total system CPU* is actually higher with http-fetcher (862 ms vs 505 ms). The Rust binary is spending more absolute CPU than undici does, not less. This is somewhat expected: the IPC serialisation (writing lines to stdin, parsing length-prefixed frames from stdout) adds overhead that doesn't exist in the in-process model.
-
-The key trade-off is therefore not total CPU efficiency but **where** that CPU runs:
+At 3× the request volume (Scenario 2, 1 s latency), the gap becomes clearest:
 
 | | http-fetcher | undici |
 |---|---|---|
-| Node.js event-loop CPU | 3.6–11.4% of a core | 15.7–37.3% of a core |
-| Separate core CPU | 21.8–58.2% of a core | 0 |
-| Event loop freed for application logic | **yes** | no |
+| Node.js event-loop CPU | 327 ms (9.7% of a core) | 1,645 ms (45.5% of a core) |
+| Separate Rust process CPU | 2,330 ms (68.8% of a core) | — |
+| Total system CPU | 2,657 ms | 1,645 ms |
 
-On a multi-core machine (which any server will be), http-fetcher's work runs on spare cores in parallel with application code. undici's work competes with application logic for the same event-loop time slice.
+undici is more *efficient* in aggregate (less total CPU). http-fetcher uses more absolute CPU
+because the IPC serialisation layer (writing lines to stdin, parsing length-prefixed frames
+from stdout) adds overhead that doesn't exist in the in-process model.
 
-**When to choose http-fetcher:** the Node.js process is already CPU-bound doing other work (request handling, JSON processing, business logic). The 3–4× reduction in event-loop CPU keeps the application responsive.
+The trade-off is **where** that CPU runs, not how much:
 
-**When to choose undici:** the Node.js process has spare CPU headroom, and operational simplicity matters more than isolating event-loop pressure. No child process, no binary to deploy, no IPC protocol.
+- **undici**: all HTTP work runs in the Node.js event loop — 45% of a core consumed by
+  networking, leaving 55% for application logic competing for the same thread.
+- **http-fetcher**: Node.js spends only 9.7% of a core on IPC parsing. The remaining 68.8%
+  runs in the Rust process on a separate core, in parallel with application code.
+
+On a multi-core machine (universal for any server), http-fetcher's work runs on spare cores
+without touching the event loop. This is the correct choice when the Node.js process is
+already CPU-bound handling other work.
+
+**When to choose http-fetcher:** the Node.js process is CPU-bound with request handling,
+JSON processing, or business logic. The 3–5× reduction in event-loop CPU pressure keeps
+the application responsive even under peak HTTP load.
+
+**When to choose undici:** the Node.js process has spare CPU headroom and operational
+simplicity matters more. No child process, no binary to deploy, no IPC protocol overhead.
 
 ---
 
