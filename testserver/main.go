@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/net/http2"
 )
 
 func main() {
@@ -54,6 +56,12 @@ func main() {
 			NextProtos:   []string{"h2"},
 		},
 	}
+	if err := http2.ConfigureServer(srv, &http2.Server{
+		MaxConcurrentStreams: 20000,
+	}); err != nil {
+		fmt.Fprintf(os.Stderr, "http2 configure error: %v\n", err)
+		os.Exit(1)
+	}
 	fmt.Fprintf(os.Stderr, "listening on :%s  delay=%dms  payload=%db\n", port, delayMs, len(payload))
 	if err := srv.ListenAndServeTLS("", ""); err != nil {
 		fmt.Fprintf(os.Stderr, "server error: %v\n", err)
@@ -73,7 +81,7 @@ func selfSignedCert() ([]byte, []byte) {
 		NotBefore:    time.Now(),
 		NotAfter:     time.Now().Add(24 * time.Hour),
 	}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.Public(), key)
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key)
 	if err != nil {
 		panic(err)
 	}
