@@ -1,22 +1,25 @@
 #!/usr/bin/env node
 // HTTP/2 benchmark using undici — pure Node.js, no child process.
 //
-// Usage: node undici-bench.mjs
+// Runs a warmup phase first to establish the HTTP/2 connection and settle
+// any JIT overhead, then times only the real benchmark phase.
 //
-// Env vars (same as bench.mjs for easy comparison):
-//   N            Number of requests (default: 10000)
-//   TARGET_URL   URL to fetch (default: https://localhost:8443/)
+// Env vars:
+//   N            Number of requests in the timed phase (default: 10000)
+//   WARMUP_N     Number of warmup requests (default: 200)
+//   TARGET_URL   (default: https://localhost:8443/)
 //   TIMEOUT_MS   Per-request timeout in ms (default: 5000)
 
 import { Client } from 'undici';
 
-const N = parseInt(process.env.N ?? '10000');
-const TARGET_URL = process.env.TARGET_URL ?? 'https://localhost:8443/';
+const N          = parseInt(process.env.N          ?? '10000');
+const WARMUP_N   = parseInt(process.env.WARMUP_N   ?? '200');
+const TARGET_URL =           process.env.TARGET_URL ?? 'https://localhost:8443/';
 const TIMEOUT_MS = parseInt(process.env.TIMEOUT_MS ?? '5000');
 
 const { origin, pathname } = new URL(TARGET_URL);
 
-// Single HTTP/2 connection; all N requests multiplex over it.
+// Single HTTP/2 connection — all requests multiplex over it.
 const client = new Client(origin, {
     allowH2: true,
     connect: { rejectUnauthorized: false },
@@ -24,34 +27,46 @@ const client = new Client(origin, {
     bodyTimeout: TIMEOUT_MS,
 });
 
+async function runRequests(count) {
+    let ok = 0, errors = 0;
+    await Promise.all(
+        Array.from({ length: count }, () =>
+            client.request({ path: pathname, method: 'GET' })
+                .then(async ({ statusCode, body }) => {
+                    await body.dump(); // consume so the stream slot is freed
+                    statusCode >= 200 && statusCode < 300 ? ok++ : errors++;
+                })
+                .catch(() => { errors++; })
+        )
+    );
+    return { ok, errors };
+}
+
+// --- Warmup ---
+console.log(`warming up (${WARMUP_N} requests, excluded from measurements)...`);
+await runRequests(WARMUP_N);
+
+// --- Baseline snapshots (post-warmup) ---
 const cpuBefore = process.cpuUsage();
 const wallStart = Date.now();
 
-let ok = 0, errors = 0;
-
-await Promise.all(
-    Array.from({ length: N }, () =>
-        client.request({ path: pathname, method: 'GET' })
-            .then(async ({ statusCode, body }) => {
-                await body.dump(); // consume so the stream slot is freed
-                statusCode >= 200 && statusCode < 300 ? ok++ : errors++;
-            })
-            .catch(() => { errors++; })
-    )
-);
+// --- Timed benchmark ---
+console.log(`running benchmark (${N} requests)...`);
+const results = await runRequests(N);
 
 await client.close();
 
-const elapsed = (Date.now() - wallStart) / 1000;
-const cpu = process.cpuUsage(cpuBefore);
-const cpuMs = (cpu.user + cpu.system) / 1000;
+// --- Measurements ---
+const elapsed  = (Date.now() - wallStart) / 1000;
+const cpuDelta = process.cpuUsage(cpuBefore);
+const cpuMs    = (cpuDelta.user + cpuDelta.system) / 1000;
 
-const pass = elapsed <= 5 && errors === 0;
+const pass = elapsed <= 5 && results.errors === 0;
 console.log('\n--- undici results ---');
-console.log(`requests:  ${N}`);
-console.log(`ok:        ${ok}`);
-console.log(`errors:    ${errors}`);
-console.log(`elapsed:   ${elapsed.toFixed(2)}s`);
-console.log(`rps:       ${(N / elapsed).toFixed(0)}`);
-console.log(`cpu:       ${cpuMs.toFixed(0)}ms (node process, user+sys)`);
-console.log(`result:    ${pass ? 'PASS' : 'FAIL'}`);
+console.log(`requests:      ${N}`);
+console.log(`ok:            ${results.ok}`);
+console.log(`errors:        ${results.errors}`);
+console.log(`elapsed:       ${elapsed.toFixed(2)}s`);
+console.log(`rps:           ${(N / elapsed).toFixed(0)}`);
+console.log(`cpu (node):    ${cpuMs.toFixed(0)}ms  ← all HTTP work in-process`);
+console.log(`result:        ${pass ? 'PASS' : 'FAIL'}`);
