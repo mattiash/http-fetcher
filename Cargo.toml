@@ -1,0 +1,22 @@
+[package]
+name = "http-fetcher"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "http-fetcher"
+path = "src/main.rs"
+
+[dependencies]
+tokio = { version = "1", features = ["full"] }
+reqwest = { version = "0.12", features = ["http2", "rustls-tls"], default-features = false }
+bytes = "1"
+tokio-util = "0.7"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+rand = "0.8"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
