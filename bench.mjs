@@ -148,6 +148,11 @@ const nodeCpuDelta   = process.cpuUsage(nodeCpuBefore);
 const childCpuMs     = childCpuAfter - childCpuBefore;
 const nodeCpuMs      = (nodeCpuDelta.user + nodeCpuDelta.system) / 1000;
 const totalCpuMs     = childCpuMs + nodeCpuMs;
+const elapsedMs      = elapsed * 1000;
+
+// % of one core = cpu_ms / elapsed_ms * 100
+// >100% means more than one core was used on average
+const pct = ms => `${(ms / elapsedMs * 100).toFixed(1)}%`;
 
 child.stdin.end();
 
@@ -159,7 +164,7 @@ console.log(`errors:        ${results.errors}`);
 console.log(`retries:       ${results.retries}`);
 console.log(`elapsed:       ${elapsed.toFixed(2)}s`);
 console.log(`rps:           ${(N / elapsed).toFixed(0)}`);
-console.log(`cpu (node):    ${nodeCpuMs.toFixed(0)}ms  ← IPC parsing only`);
-console.log(`cpu (fetcher): ${childCpuMs.toFixed(0)}ms  ← all HTTP work`);
-console.log(`cpu (total):   ${totalCpuMs.toFixed(0)}ms`);
+console.log(`cpu (node):    ${nodeCpuMs.toFixed(0)}ms = ${pct(nodeCpuMs)} of one core  ← IPC parsing only`);
+console.log(`cpu (fetcher): ${childCpuMs.toFixed(0)}ms = ${pct(childCpuMs)} of one core  ← all HTTP work`);
+console.log(`cpu (total):   ${totalCpuMs.toFixed(0)}ms = ${pct(totalCpuMs)} of one core`);
 console.log(`result:        ${pass ? 'PASS' : 'FAIL'}`);

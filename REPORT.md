@@ -14,26 +14,28 @@
 
 ## Results
 
+CPU percentages express average utilisation of a single core over the elapsed wall time (`cpu_ms / elapsed_ms × 100`). A value above 100% means more than one core was in use on average.
+
 ### 1 s server latency (typical case)
 
 | Metric | http-fetcher | undici |
 |---|---|---|
-| Elapsed | **1.24 s** | 1.34 s |
-| RPS | **8,071** | 7,440 |
-| CPU — Node.js process | 142 ms | 478 ms |
-| CPU — http-fetcher process | 720 ms | — |
-| **CPU — total** | **862 ms** | **478 ms** |
+| Elapsed | **1.27 s** | 1.33 s |
+| RPS | **7,868** | 7,541 |
+| CPU — Node.js process | 144 ms (11.4% of a core) | 494 ms (37.3% of a core) |
+| CPU — http-fetcher process | 740 ms (58.2% of a core) | — |
+| **CPU — total** | **884 ms (69.6% of a core)** | **494 ms (37.3% of a core)** |
 | Pass (≤ 5 s, 0 errors) | ✓ | ✓ |
 
 ### 3 s server latency (worst case)
 
 | Metric | http-fetcher | undici |
 |---|---|---|
-| Elapsed | **3.25 s** | 3.32 s |
-| RPS | **3,078** | 3,012 |
-| CPU — Node.js process | 116 ms | 505 ms |
-| CPU — http-fetcher process | 700 ms | — |
-| **CPU — total** | **816 ms** | **505 ms** |
+| Elapsed | **3.26 s** | 3.33 s |
+| RPS | **3,067** | 3,001 |
+| CPU — Node.js process | 117 ms (3.6% of a core) | 523 ms (15.7% of a core) |
+| CPU — http-fetcher process | 710 ms (21.8% of a core) | — |
+| **CPU — total** | **827 ms (25.4% of a core)** | **523 ms (15.7% of a core)** |
 | Pass (≤ 5 s, 0 errors) | ✓ | ✓ |
 
 ---
@@ -56,8 +58,8 @@ The key trade-off is therefore not total CPU efficiency but **where** that CPU r
 
 | | http-fetcher | undici |
 |---|---|---|
-| Node.js event-loop CPU | 116–142 ms | 478–505 ms |
-| Separate core CPU | 700–720 ms | 0 ms |
+| Node.js event-loop CPU | 3.6–11.4% of a core | 15.7–37.3% of a core |
+| Separate core CPU | 21.8–58.2% of a core | 0 |
 | Event loop freed for application logic | **yes** | no |
 
 On a multi-core machine (which any server will be), http-fetcher's work runs on spare cores in parallel with application code. undici's work competes with application logic for the same event-loop time slice.

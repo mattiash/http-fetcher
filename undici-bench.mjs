@@ -60,6 +60,7 @@ await client.close();
 const elapsed  = (Date.now() - wallStart) / 1000;
 const cpuDelta = process.cpuUsage(cpuBefore);
 const cpuMs    = (cpuDelta.user + cpuDelta.system) / 1000;
+const pct      = ms => `${(ms / (elapsed * 1000) * 100).toFixed(1)}%`;
 
 const pass = elapsed <= 5 && results.errors === 0;
 console.log('\n--- undici results ---');
@@ -68,5 +69,5 @@ console.log(`ok:            ${results.ok}`);
 console.log(`errors:        ${results.errors}`);
 console.log(`elapsed:       ${elapsed.toFixed(2)}s`);
 console.log(`rps:           ${(N / elapsed).toFixed(0)}`);
-console.log(`cpu (node):    ${cpuMs.toFixed(0)}ms  ← all HTTP work in-process`);
+console.log(`cpu (node):    ${cpuMs.toFixed(0)}ms = ${pct(cpuMs)} of one core  ← all HTTP work in-process`);
 console.log(`result:        ${pass ? 'PASS' : 'FAIL'}`);
